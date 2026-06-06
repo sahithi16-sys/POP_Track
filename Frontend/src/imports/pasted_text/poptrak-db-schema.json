@@ -1,0 +1,239 @@
+🧱 📦 POPTrack – Complete Database Schema (JSON with Comments)
+👤 1. Users Collection
+{
+  "collection": "users",
+  "schema": {
+    "_id": "ObjectId", 
+    "//": "Primary unique identifier for every user",
+
+    "name": "String",
+
+    "email": "String", 
+    "//email": "Unique for all users (used for login for HOD & Coordinator)",
+
+    "popId": "String", 
+    "//popId": "Unique ID for POP login (only for POP role, optional for others)",
+
+    "employeeId": "String", 
+    "//employeeId": "Used for HOD and Coordinator",
+
+    "password": "String", 
+    "//password": "Hashed password using bcrypt",
+
+    "role": "String", 
+    "//role": "Enum: POP | HOD | COORDINATOR",
+
+    "department": "String",
+
+    "phone": "String",
+
+    "status": "String", 
+    "//status": "Enum: ACTIVE | INACTIVE (for login control)",
+
+    "lastLogin": "Date",
+
+    "createdAt": "Date",
+
+    "updatedAt": "Date",
+
+    "createdBy": "ObjectId", 
+    "//createdBy": "Reference to Coordinator who created this user"
+  }
+}
+🖼️ 2. User Profile Images Collection (Separate as requested)
+{
+  "collection": "userProfileImages",
+  "schema": {
+    "_id": "ObjectId",
+
+    "userId": "ObjectId", 
+    "//userId": "Reference to users._id",
+
+    "imageBase64": "String", 
+    "//imageBase64": "Stores image in base64 format",
+
+    "fileType": "String", 
+    "//fileType": "image/png, image/jpeg etc",
+
+    "uploadedAt": "Date"
+  }
+}
+📚 3. Lectures Collection (Core Entity)
+{
+  "collection": "lectures",
+  "schema": {
+    "_id": "ObjectId",
+
+    "lectureName": "String", 
+    "//lectureName": "Concept explained (can be added later by POP)",
+
+    "popId": "ObjectId", 
+    "//popId": "Reference to users collection (POP role)",
+
+    "coordinatorId": "ObjectId", 
+    "//coordinatorId": "Who created/scheduled the lecture",
+
+    "department": "String",
+
+    "lectureDate": "Date",
+
+    "status": "String", 
+    "//status": "Enum: UPCOMING | COMPLETED | CANCELLED",
+
+    "conceptsExplained": "String", 
+    "//conceptsExplained": "Added by POP",
+
+    "attendeesCount": "Number",
+
+    "attendeesList": ["String"], 
+    "//attendeesList": "Array of attendee names",
+
+    "isCompletedByPOP": "Boolean", 
+    "//isCompletedByPOP": "Indicates POP finished entering lecture details",
+
+    "amountPerSession": {
+      "type": "Number",
+      "default": 10000
+    },
+
+    "createdAt": "Date",
+    "updatedAt": "Date"
+  }
+}
+💰 4. Payments Collection (Separate for Flexibility & Tracking)
+{
+  "collection": "payments",
+  "schema": {
+    "_id": "ObjectId",
+
+    "lectureId": "ObjectId", 
+    "//lectureId": "Reference to lectures._id",
+
+    "popId": "ObjectId", 
+    "//popId": "Reference to users._id",
+
+    "amount": "Number",
+
+    "paymentStatus": "String", 
+    "//paymentStatus": "Enum: TO_BE_PAID | PAID_BY_COORDINATOR | RECEIVED_BY_POP",
+
+    "paidByCoordinatorAt": "Date", 
+    "//paidByCoordinatorAt": "Set when coordinator clicks 'Amount Paid'",
+
+    "receivedByPOPAt": "Date", 
+    "//receivedByPOPAt": "Set when POP clicks 'Amount Received'",
+
+    "remarks": "String",
+
+    "createdAt": "Date",
+    "updatedAt": "Date"
+  }
+}
+📊 5. Audit Logs Collection (For Transparency – Optional but Recommended 🔥)
+{
+  "collection": "auditLogs",
+  "schema": {
+    "_id": "ObjectId",
+
+    "userId": "ObjectId", 
+    "//userId": "Who performed the action",
+
+    "action": "String", 
+    "//action": "CREATE_LECTURE, UPDATE_LECTURE, PAYMENT_DONE, PAYMENT_CONFIRMED etc",
+
+    "entityType": "String", 
+    "//entityType": "LECTURE | PAYMENT | USER",
+
+    "entityId": "ObjectId",
+
+    "description": "String",
+
+    "createdAt": "Date"
+  }
+}
+🔁 🔥 Workflow Mapping to Database
+✅ Lecture Completion Flow
+
+Coordinator creates lecture → lectures record created
+
+POP updates:
+
+conceptsExplained
+
+attendeesCount
+
+attendeesList
+
+Then:
+
+"isCompletedByPOP": true,
+"status": "COMPLETED"
+💰 Payment Flow
+Step 1: Default
+"paymentStatus": "TO_BE_PAID"
+Step 2: Coordinator clicks “Amount Paid”
+"paymentStatus": "PAID_BY_COORDINATOR",
+"paidByCoordinatorAt": "Date"
+Step 3: POP clicks “Amount Received”
+"paymentStatus": "RECEIVED_BY_POP",
+"receivedByPOPAt": "Date"
+👤 User Management Flow
+
+Coordinator creates user → entry in users
+
+Profile image → stored in userProfileImages
+
+Deactivate:
+
+"status": "INACTIVE"
+📊 Derived Fields (For Dashboard – NOT stored)
+
+These should be calculated via aggregation:
+
+POP Dashboard
+
+Total Lectures → count from lectures
+
+Total Earned → sum(payments.amount)
+
+Received → sum where RECEIVED_BY_POP
+
+Pending → sum where != RECEIVED_BY_POP
+
+🔐 Security Considerations
+
+Password stored as:
+
+"password": "$2b$10$hashedvalue..."
+
+NEVER store plain text password
+
+🧠 Design Decisions (Why this is good)
+✅ Separate Payments Collection
+
+Better tracking
+
+Easier reporting
+
+Supports future features
+
+✅ Separate Image Collection
+
+Keeps user lightweight
+
+Scalable
+
+✅ Role in Users
+
+Enables RBAC (Role-Based Access Control)
+
+🚀 Final Outcome
+
+This schema fully supports:
+
+✔ Role-based system
+✔ Lecture lifecycle
+✔ Payment double-confirmation
+✔ Admin control (no signup)
+✔ Dashboard analytics
+✔ Future scalability

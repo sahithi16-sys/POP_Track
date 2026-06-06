@@ -1,0 +1,2558 @@
+{
+    "apiVersion": "1.0.0",
+    "apiName": "POPTrack API",
+    "description": "Complete REST API specification for POPTrack - Professor of Practice Management System",
+    "baseUrl": "/api/v1",
+    "lastUpdated": "2026-03-19",
+    
+    "authentication": {
+      "type": "JWT (JSON Web Token)",
+      "description": "All protected endpoints require JWT token obtained from login",
+      "header": {
+        "name": "Authorization",
+        "format": "Bearer <token>",
+        "example": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+      },
+      "tokenPayload": {
+        "userId": "ObjectId - User's unique identifier",
+        "role": "String - User role (POP | HOD | COORDINATOR)",
+        "department": "String - User's department",
+        "email": "String - User's email",
+        "iat": "Number - Issued at timestamp",
+        "exp": "Number - Expiration timestamp"
+      },
+      "tokenExpiry": "24 hours (configurable)",
+      "refreshTokenExpiry": "7 days (configurable)"
+    },
+  
+    "commonHeaders": {
+      "Authorization": "Bearer <token> - Required for all protected routes",
+      "Content-Type": "application/json - For POST/PUT/PATCH requests"
+    },
+  
+    "commonResponseStructure": {
+      "success": {
+        "success": true,
+        "message": "Optional success message",
+        "data": "Response data object or array"
+      },
+      "error": {
+        "success": false,
+        "error": {
+          "code": "ERROR_CODE",
+          "message": "Human readable error message",
+          "details": "Additional error details (validation errors, etc.)"
+        }
+      }
+    },
+  
+    "commonErrorCodes": {
+      "400": "Bad Request - Invalid input data",
+      "401": "Unauthorized - Missing or invalid token",
+      "403": "Forbidden - Insufficient permissions",
+      "404": "Not Found - Resource not found",
+      "409": "Conflict - Duplicate resource (email, popId already exists)",
+      "422": "Unprocessable Entity - Validation errors",
+      "429": "Too Many Requests - Rate limit exceeded",
+      "500": "Internal Server Error - Server error"
+    },
+  
+    "pagination": {
+      "queryParams": {
+        "page": "Page number (default: 1)",
+        "limit": "Items per page (default: 10, max: 100)",
+        "sortBy": "Field to sort by",
+        "sortOrder": "asc | desc (default: desc)"
+      },
+      "responseFormat": {
+        "data": "Array of items",
+        "pagination": {
+          "currentPage": "Number",
+          "totalPages": "Number",
+          "totalItems": "Number",
+          "itemsPerPage": "Number",
+          "hasNextPage": "Boolean",
+          "hasPrevPage": "Boolean"
+        }
+      }
+    },
+  
+    "dateFormat": {
+      "standard": "ISO 8601 format (YYYY-MM-DDTHH:mm:ss.sssZ)",
+      "example": "2026-03-19T10:30:00.000Z",
+      "timezone": "UTC (all dates stored and returned in UTC)"
+    },
+  
+    "modules": [
+      {
+        "module": "AUTHENTICATION",
+        "description": "User authentication and session management",
+        "baseEndpoint": "/auth",
+        
+        "endpoints": [
+          {
+            "name": "Login",
+            "description": "Authenticate user and receive JWT token. Auto-detects role based on identifier.",
+            "method": "POST",
+            "endpoint": "/auth/login",
+            "authentication": "Not required",
+            "accessRoles": ["PUBLIC"],
+            
+            "requestBody": {
+              "identifier": {
+                "type": "String",
+                "required": true,
+                "description": "Can be email (for HOD/Coordinator), popId (for POP), or employeeId (for HOD/Coordinator)",
+                "examples": ["POP001", "coordinator@vnrvjiet.in", "EMP12345"]
+              },
+              "password": {
+                "type": "String",
+                "required": true,
+                "description": "User password (will be compared with bcrypt hashed password in DB)"
+              }
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "message": "Login successful",
+                "data": {
+                  "token": "JWT token string",
+                  "refreshToken": "Refresh token string",
+                  "user": {
+                    "_id": "ObjectId",
+                    "name": "String",
+                    "email": "String",
+                    "popId": "String (only for POP role)",
+                    "employeeId": "String (only for HOD/Coordinator)",
+                    "role": "POP | HOD | COORDINATOR",
+                    "department": "String",
+                    "phone": "String",
+                    "designation": "String",
+                    "status": "ACTIVE | INACTIVE",
+                    "profileImageId": "ObjectId (if profile image exists)",
+                    "lastLogin": "ISO Date"
+                  }
+                }
+              }
+            },
+            
+            "responseError": [
+              {
+                "status": 401,
+                "body": {
+                  "success": false,
+                  "error": {
+                    "code": "INVALID_CREDENTIALS",
+                    "message": "Invalid identifier or password"
+                  }
+                }
+              },
+              {
+                "status": 403,
+                "body": {
+                  "success": false,
+                  "error": {
+                    "code": "ACCOUNT_INACTIVE",
+                    "message": "Your account has been deactivated. Please contact administrator."
+                  }
+                }
+              }
+            ],
+            
+            "notes": [
+              "Password is stored as bcrypt hash in database",
+              "Use bcrypt.compare(plainPassword, hashedPassword) for validation",
+              "Update lastLogin timestamp on successful login",
+              "System auto-detects role based on identifier format"
+            ]
+          },
+  
+          {
+            "name": "Refresh Token",
+            "description": "Get new access token using refresh token",
+            "method": "POST",
+            "endpoint": "/auth/refresh",
+            "authentication": "Not required",
+            
+            "requestBody": {
+              "refreshToken": {
+                "type": "String",
+                "required": true,
+                "description": "Valid refresh token received from login"
+              }
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "data": {
+                  "token": "New JWT access token",
+                  "refreshToken": "New refresh token"
+                }
+              }
+            }
+          },
+  
+          {
+            "name": "Logout",
+            "description": "Logout user and invalidate tokens",
+            "method": "POST",
+            "endpoint": "/auth/logout",
+            "authentication": "Required",
+            "accessRoles": ["POP", "HOD", "COORDINATOR"],
+            
+            "requestBody": {},
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "message": "Logged out successfully"
+              }
+            },
+            
+            "notes": [
+              "Add token to blacklist/revoked tokens list",
+              "Clear any server-side session data"
+            ]
+          },
+  
+          {
+            "name": "Get Current User",
+            "description": "Get details of currently logged-in user from JWT token",
+            "method": "GET",
+            "endpoint": "/auth/me",
+            "authentication": "Required",
+            "accessRoles": ["POP", "HOD", "COORDINATOR"],
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "data": {
+                  "_id": "ObjectId",
+                  "name": "String",
+                  "email": "String",
+                  "popId": "String (only for POP)",
+                  "employeeId": "String (only for HOD/Coordinator)",
+                  "role": "String",
+                  "department": "String",
+                  "phone": "String",
+                  "designation": "String",
+                  "status": "String",
+                  "profileImageId": "ObjectId or null",
+                  "lastLogin": "ISO Date",
+                  "createdAt": "ISO Date"
+                }
+              }
+            },
+            
+            "notes": [
+              "Extract userId from JWT token payload",
+              "Return fresh user data from database"
+            ]
+          },
+  
+          {
+            "name": "Change Password",
+            "description": "Change password for logged-in user",
+            "method": "POST",
+            "endpoint": "/auth/change-password",
+            "authentication": "Required",
+            "accessRoles": ["POP", "HOD", "COORDINATOR"],
+            
+            "requestBody": {
+              "currentPassword": {
+                "type": "String",
+                "required": true,
+                "description": "Current password for verification"
+              },
+              "newPassword": {
+                "type": "String",
+                "required": true,
+                "minLength": 8,
+                "description": "New password (min 8 characters)"
+              },
+              "confirmPassword": {
+                "type": "String",
+                "required": true,
+                "description": "Must match newPassword"
+              }
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "message": "Password changed successfully"
+              }
+            },
+            
+            "notes": [
+              "Verify currentPassword using bcrypt.compare()",
+              "Hash newPassword using bcrypt before storing",
+              "Create audit log entry"
+            ]
+          },
+  
+          {
+            "name": "Forgot Password",
+            "description": "Request password reset (sends reset link/code)",
+            "method": "POST",
+            "endpoint": "/auth/forgot-password",
+            "authentication": "Not required",
+            
+            "requestBody": {
+              "identifier": {
+                "type": "String",
+                "required": true,
+                "description": "Email, popId, or employeeId"
+              }
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "message": "Password reset instructions sent to your email"
+              }
+            },
+            
+            "notes": [
+              "Generate password reset token (6-digit OTP or unique token)",
+              "Store token with expiry (15 minutes)",
+              "Send reset link/OTP via email",
+              "For security, always return success even if user not found"
+            ]
+          },
+  
+          {
+            "name": "Reset Password",
+            "description": "Reset password using reset token/OTP",
+            "method": "POST",
+            "endpoint": "/auth/reset-password",
+            "authentication": "Not required",
+            
+            "requestBody": {
+              "resetToken": {
+                "type": "String",
+                "required": true,
+                "description": "Token received via email"
+              },
+              "newPassword": {
+                "type": "String",
+                "required": true,
+                "minLength": 8
+              },
+              "confirmPassword": {
+                "type": "String",
+                "required": true
+              }
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "message": "Password reset successful. Please login with your new password."
+              }
+            }
+          }
+        ]
+      },
+  
+      {
+        "module": "USER MANAGEMENT",
+        "description": "User CRUD operations - Coordinator only",
+        "baseEndpoint": "/users",
+        
+        "endpoints": [
+          {
+            "name": "Create User",
+            "description": "Create new user (POP, HOD, or Coordinator). System auto-generates credentials.",
+            "method": "POST",
+            "endpoint": "/users",
+            "authentication": "Required",
+            "accessRoles": ["COORDINATOR"],
+            
+            "requestBody": {
+              "name": {
+                "type": "String",
+                "required": true,
+                "description": "Full name (e.g., Dr. Rajesh Kumar)"
+              },
+              "email": {
+                "type": "String",
+                "required": false,
+                "description": "Email (auto-generated for POPs if not provided)"
+              },
+              "role": {
+                "type": "String",
+                "enum": ["POP", "HOD", "COORDINATOR"],
+                "required": true
+              },
+              "department": {
+                "type": "String",
+                "required": true,
+                "description": "Department name"
+              },
+              "phone": {
+                "type": "String",
+                "required": true,
+                "pattern": "^\\+?[1-9]\\d{9,14}$",
+                "description": "Phone number with country code"
+              },
+              "designation": {
+                "type": "String",
+                "required": false,
+                "description": "Professional title (Dr., Prof., Mr., Ms.)"
+              },
+              "employeeId": {
+                "type": "String",
+                "required": false,
+                "description": "Required for HOD and Coordinator roles"
+              }
+            },
+            
+            "responseSuccess": {
+              "status": 201,
+              "body": {
+                "success": true,
+                "message": "User created successfully",
+                "data": {
+                  "userId": "ObjectId",
+                  "credentials": {
+                    "identifier": "POP001 (for POP) or email (for HOD/Coordinator)",
+                    "password": "Auto-generated password (8-12 characters)",
+                    "loginUrl": "/login"
+                  },
+                  "user": {
+                    "_id": "ObjectId",
+                    "name": "String",
+                    "email": "String",
+                    "popId": "String (for POP)",
+                    "employeeId": "String (for HOD/Coordinator)",
+                    "role": "String",
+                    "department": "String",
+                    "phone": "String",
+                    "status": "ACTIVE",
+                    "createdAt": "ISO Date"
+                  }
+                }
+              }
+            },
+            
+            "responseError": [
+              {
+                "status": 409,
+                "body": {
+                  "success": false,
+                  "error": {
+                    "code": "DUPLICATE_USER",
+                    "message": "User with this email/popId/employeeId already exists"
+                  }
+                }
+              }
+            ],
+            
+            "businessLogic": [
+              "If role is POP: auto-generate popId (POP001, POP002, etc.)",
+              "If role is HOD/COORDINATOR: require employeeId",
+              "Auto-generate email for POPs: popId@vnrvjiet.in",
+              "Auto-generate secure password (8-12 chars, mix of letters, numbers, symbols)",
+              "Hash password with bcrypt before storing",
+              "Set status = ACTIVE by default",
+              "Set createdBy = current coordinator's userId from JWT",
+              "Return plaintext password in response (only time it's visible)"
+            ]
+          },
+  
+          {
+            "name": "Get All Users",
+            "description": "Get paginated list of all users with filtering",
+            "method": "GET",
+            "endpoint": "/users",
+            "authentication": "Required",
+            "accessRoles": ["COORDINATOR"],
+            
+            "queryParams": {
+              "page": "Number (default: 1)",
+              "limit": "Number (default: 10, max: 100)",
+              "role": "Filter by role (POP | HOD | COORDINATOR)",
+              "department": "Filter by department",
+              "status": "Filter by status (ACTIVE | INACTIVE)",
+              "search": "Search by name, email, popId, employeeId",
+              "sortBy": "Field to sort by (createdAt, name, role)",
+              "sortOrder": "asc | desc (default: desc)"
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "data": [
+                  {
+                    "_id": "ObjectId",
+                    "name": "String",
+                    "email": "String",
+                    "popId": "String (if POP)",
+                    "employeeId": "String (if HOD/Coordinator)",
+                    "role": "String",
+                    "department": "String",
+                    "phone": "String",
+                    "designation": "String",
+                    "status": "ACTIVE | INACTIVE",
+                    "lastLogin": "ISO Date",
+                    "createdAt": "ISO Date"
+                  }
+                ],
+                "pagination": {
+                  "currentPage": 1,
+                  "totalPages": 5,
+                  "totalItems": 48,
+                  "itemsPerPage": 10,
+                  "hasNextPage": true,
+                  "hasPrevPage": false
+                }
+              }
+            }
+          },
+  
+          {
+            "name": "Get User by ID",
+            "description": "Get detailed information of a specific user",
+            "method": "GET",
+            "endpoint": "/users/:id",
+            "authentication": "Required",
+            "accessRoles": ["COORDINATOR"],
+            
+            "pathParams": {
+              "id": "User's ObjectId"
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "data": {
+                  "_id": "ObjectId",
+                  "name": "String",
+                  "email": "String",
+                  "popId": "String",
+                  "employeeId": "String",
+                  "role": "String",
+                  "department": "String",
+                  "phone": "String",
+                  "designation": "String",
+                  "status": "String",
+                  "profileImageId": "ObjectId or null",
+                  "lastLogin": "ISO Date",
+                  "createdAt": "ISO Date",
+                  "updatedAt": "ISO Date",
+                  "createdBy": {
+                    "_id": "ObjectId",
+                    "name": "String"
+                  }
+                }
+              }
+            }
+          },
+  
+          {
+            "name": "Get All POPs",
+            "description": "Get list of all POPs (for dropdowns in Add Lecture)",
+            "method": "GET",
+            "endpoint": "/users/pops",
+            "authentication": "Required",
+            "accessRoles": ["COORDINATOR", "HOD"],
+            
+            "queryParams": {
+              "department": "Filter by department (optional)",
+              "status": "Filter by status (default: ACTIVE)"
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "data": [
+                  {
+                    "_id": "ObjectId",
+                    "name": "String",
+                    "popId": "String",
+                    "department": "String",
+                    "phone": "String"
+                  }
+                ]
+              }
+            }
+          },
+  
+          {
+            "name": "Update User",
+            "description": "Update user details (Coordinator only)",
+            "method": "PUT",
+            "endpoint": "/users/:id",
+            "authentication": "Required",
+            "accessRoles": ["COORDINATOR"],
+            
+            "pathParams": {
+              "id": "User's ObjectId"
+            },
+            
+            "requestBody": {
+              "name": {
+                "type": "String",
+                "required": false
+              },
+              "email": {
+                "type": "String",
+                "required": false
+              },
+              "department": {
+                "type": "String",
+                "required": false
+              },
+              "phone": {
+                "type": "String",
+                "required": false
+              },
+              "designation": {
+                "type": "String",
+                "required": false
+              }
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "message": "User updated successfully",
+                "data": {
+                  "_id": "ObjectId",
+                  "name": "String",
+                  "email": "String",
+                  "department": "String",
+                  "phone": "String",
+                  "updatedAt": "ISO Date"
+                }
+              }
+            },
+            
+            "notes": [
+              "Cannot update role, popId, or employeeId",
+              "Update updatedAt timestamp",
+              "Create audit log entry"
+            ]
+          },
+  
+          {
+            "name": "Activate User",
+            "description": "Activate an inactive user account",
+            "method": "PATCH",
+            "endpoint": "/users/:id/activate",
+            "authentication": "Required",
+            "accessRoles": ["COORDINATOR"],
+            
+            "pathParams": {
+              "id": "User's ObjectId"
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "message": "User activated successfully"
+              }
+            },
+            
+            "businessLogic": [
+              "Set status = ACTIVE",
+              "User can now login",
+              "Create audit log entry"
+            ]
+          },
+  
+          {
+            "name": "Deactivate User",
+            "description": "Deactivate a user account (prevents login)",
+            "method": "PATCH",
+            "endpoint": "/users/:id/deactivate",
+            "authentication": "Required",
+            "accessRoles": ["COORDINATOR"],
+            
+            "pathParams": {
+              "id": "User's ObjectId"
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "message": "User deactivated successfully"
+              }
+            },
+            
+            "businessLogic": [
+              "Set status = INACTIVE",
+              "User cannot login",
+              "Existing sessions remain valid until token expires",
+              "Create audit log entry"
+            ]
+          },
+  
+          {
+            "name": "Reset User Password",
+            "description": "Admin reset password for any user (generates new password)",
+            "method": "POST",
+            "endpoint": "/users/:id/reset-password",
+            "authentication": "Required",
+            "accessRoles": ["COORDINATOR"],
+            
+            "pathParams": {
+              "id": "User's ObjectId"
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "message": "Password reset successfully",
+                "data": {
+                  "newPassword": "Auto-generated password (plaintext, show only once)"
+                }
+              }
+            },
+            
+            "businessLogic": [
+              "Generate new random password",
+              "Hash with bcrypt",
+              "Update user's password",
+              "Return plaintext password (only time visible)",
+              "Create audit log entry",
+              "Optionally send email to user with new password"
+            ]
+          }
+        ]
+      },
+  
+      {
+        "module": "LECTURES",
+        "description": "Lecture lifecycle management",
+        "baseEndpoint": "/lectures",
+        
+        "endpoints": [
+          {
+            "name": "Create Lecture",
+            "description": "Create new lecture (Coordinator only). Can be saved as draft or finalized.",
+            "method": "POST",
+            "endpoint": "/lectures",
+            "authentication": "Required",
+            "accessRoles": ["COORDINATOR"],
+            
+            "requestBody": {
+              "lectureName": {
+                "type": "String",
+                "required": false,
+                "description": "Topic/name of lecture (can be added later by POP)"
+              },
+              "popId": {
+                "type": "ObjectId",
+                "required": true,
+                "description": "ID of POP who will deliver the lecture"
+              },
+              "department": {
+                "type": "String",
+                "required": true
+              },
+              "lectureDate": {
+                "type": "ISO Date String",
+                "required": true,
+                "description": "Scheduled date and time of lecture"
+              },
+              "amountPerSession": {
+                "type": "Number",
+                "required": false,
+                "default": 10000,
+                "description": "Payment amount (₹). Defaults to system setting."
+              },
+              "isDraft": {
+                "type": "Boolean",
+                "required": false,
+                "default": false,
+                "description": "True if saving as draft, false to finalize"
+              }
+            },
+            
+            "responseSuccess": {
+              "status": 201,
+              "body": {
+                "success": true,
+                "message": "Lecture created successfully",
+                "data": {
+                  "_id": "ObjectId",
+                  "lectureName": "String",
+                  "popId": "ObjectId",
+                  "popName": "String (denormalized)",
+                  "coordinatorId": "ObjectId (from JWT)",
+                  "department": "String",
+                  "lectureDate": "ISO Date",
+                  "status": "UPCOMING",
+                  "amountPerSession": 10000,
+                  "isDraft": false,
+                  "createdAt": "ISO Date"
+                }
+              }
+            },
+            
+            "businessLogic": [
+              "Extract coordinatorId from JWT token",
+              "Fetch and denormalize popName from users collection",
+              "Set status = UPCOMING",
+              "Set isCompletedByPOP = false",
+              "If amountPerSession not provided, fetch from systemSettings",
+              "Create audit log entry",
+              "Create notification for POP (if not draft)"
+            ]
+          },
+  
+          {
+            "name": "Get All Lectures",
+            "description": "Get paginated list of lectures with filtering (role-based access)",
+            "method": "GET",
+            "endpoint": "/lectures",
+            "authentication": "Required",
+            "accessRoles": ["POP", "HOD", "COORDINATOR"],
+            
+            "queryParams": {
+              "page": "Number (default: 1)",
+              "limit": "Number (default: 10)",
+              "status": "Filter by status (UPCOMING | COMPLETED | CANCELLED)",
+              "department": "Filter by department",
+              "popId": "Filter by POP",
+              "fromDate": "Filter lectures from this date",
+              "toDate": "Filter lectures until this date",
+              "isDraft": "Filter drafts (true | false)",
+              "search": "Search by lecture name, POP name",
+              "sortBy": "Field to sort (lectureDate, createdAt)",
+              "sortOrder": "asc | desc"
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "data": [
+                  {
+                    "_id": "ObjectId",
+                    "lectureName": "String",
+                    "popId": "ObjectId",
+                    "popName": "String",
+                    "department": "String",
+                    "lectureDate": "ISO Date",
+                    "status": "UPCOMING | COMPLETED | CANCELLED",
+                    "amountPerSession": 10000,
+                    "attendeesCount": 45,
+                    "conceptsExplained": "String",
+                    "isCompletedByPOP": true,
+                    "isDraft": false,
+                    "createdAt": "ISO Date"
+                  }
+                ],
+                "pagination": {
+                  "currentPage": 1,
+                  "totalPages": 10,
+                  "totalItems": 95,
+                  "itemsPerPage": 10,
+                  "hasNextPage": true,
+                  "hasPrevPage": false
+                }
+              }
+            },
+            
+            "roleBasedFiltering": {
+              "POP": "Automatically filter by popId from JWT (only show their lectures)",
+              "HOD": "Automatically filter by department from JWT (only show their department)",
+              "COORDINATOR": "Can see all lectures (no automatic filtering)"
+            }
+          },
+  
+          {
+            "name": "Get Lecture by ID",
+            "description": "Get detailed information of a specific lecture",
+            "method": "GET",
+            "endpoint": "/lectures/:id",
+            "authentication": "Required",
+            "accessRoles": ["POP", "HOD", "COORDINATOR"],
+            
+            "pathParams": {
+              "id": "Lecture's ObjectId"
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "data": {
+                  "_id": "ObjectId",
+                  "lectureName": "String",
+                  "popId": "ObjectId",
+                  "popName": "String",
+                  "coordinatorId": "ObjectId",
+                  "coordinatorName": "String",
+                  "department": "String",
+                  "lectureDate": "ISO Date",
+                  "status": "String",
+                  "conceptsExplained": "String",
+                  "attendeesCount": 45,
+                  "attendeesList": ["String"],
+                  "isCompletedByPOP": true,
+                  "amountPerSession": 10000,
+                  "isDraft": false,
+                  "completedAt": "ISO Date",
+                  "cancelledAt": "ISO Date",
+                  "cancelledBy": "ObjectId",
+                  "cancellationReason": "String",
+                  "createdAt": "ISO Date",
+                  "updatedAt": "ISO Date",
+                  "payment": {
+                    "_id": "ObjectId",
+                    "amount": 10000,
+                    "paymentStatus": "String",
+                    "paidByCoordinatorAt": "ISO Date",
+                    "receivedByPOPAt": "ISO Date"
+                  }
+                }
+              }
+            },
+            
+            "notes": [
+              "Include payment details if lecture is completed",
+              "Check role-based access (POP can only view own lectures, HOD only department lectures)"
+            ]
+          },
+  
+          {
+            "name": "Update Lecture (Coordinator)",
+            "description": "Update lecture details - Coordinator can edit any field before/after completion",
+            "method": "PUT",
+            "endpoint": "/lectures/:id",
+            "authentication": "Required",
+            "accessRoles": ["COORDINATOR"],
+            
+            "pathParams": {
+              "id": "Lecture's ObjectId"
+            },
+            
+            "requestBody": {
+              "lectureName": {
+                "type": "String",
+                "required": false
+              },
+              "popId": {
+                "type": "ObjectId",
+                "required": false
+              },
+              "department": {
+                "type": "String",
+                "required": false
+              },
+              "lectureDate": {
+                "type": "ISO Date String",
+                "required": false
+              },
+              "amountPerSession": {
+                "type": "Number",
+                "required": false
+              },
+              "conceptsExplained": {
+                "type": "String",
+                "required": false
+              },
+              "attendeesCount": {
+                "type": "Number",
+                "required": false
+              },
+              "attendeesList": {
+                "type": ["String"],
+                "required": false
+              }
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "message": "Lecture updated successfully",
+                "data": {
+                  "_id": "ObjectId",
+                  "lectureName": "String",
+                  "popId": "ObjectId",
+                  "popName": "String (updated if popId changed)",
+                  "department": "String",
+                  "lectureDate": "ISO Date",
+                  "amountPerSession": 10000,
+                  "updatedAt": "ISO Date"
+                }
+              }
+            },
+            
+            "businessLogic": [
+              "If popId changes, update popName (denormalization)",
+              "If popId changes and payment exists, update payment.popId and popName",
+              "Set lastModifiedBy = current coordinator from JWT",
+              "Update updatedAt timestamp",
+              "Create audit log entry with before/after values"
+            ]
+          },
+  
+          {
+            "name": "Complete Lecture (POP)",
+            "description": "POP completes lecture by adding details (concepts, attendees). Changes status to COMPLETED.",
+            "method": "PATCH",
+            "endpoint": "/lectures/:id/complete",
+            "authentication": "Required",
+            "accessRoles": ["POP"],
+            
+            "pathParams": {
+              "id": "Lecture's ObjectId"
+            },
+            
+            "requestBody": {
+              "lectureName": {
+                "type": "String",
+                "required": false,
+                "description": "Can add/update if empty"
+              },
+              "conceptsExplained": {
+                "type": "String",
+                "required": true,
+                "description": "Topics covered in the lecture"
+              },
+              "attendeesCount": {
+                "type": "Number",
+                "required": true,
+                "min": 0
+              },
+              "attendeesList": {
+                "type": ["String"],
+                "required": false,
+                "description": "Optional list of attendee names/roll numbers"
+              }
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "message": "Lecture marked as completed successfully",
+                "data": {
+                  "_id": "ObjectId",
+                  "lectureName": "String",
+                  "conceptsExplained": "String",
+                  "attendeesCount": 45,
+                  "status": "COMPLETED",
+                  "isCompletedByPOP": true,
+                  "completedAt": "ISO Date"
+                }
+              }
+            },
+            
+            "businessLogic": [
+              "Verify lecture.popId matches userId from JWT (POP can only complete own lectures)",
+              "Update lecture fields",
+              "Set status = COMPLETED",
+              "Set isCompletedByPOP = true",
+              "Set completedAt = current timestamp",
+              "Auto-create payment record in payments collection",
+              "Create audit log entry",
+              "Create notification for Coordinator"
+            ],
+            
+            "paymentCreation": {
+              "lectureId": "Current lecture _id",
+              "popId": "From lecture",
+              "popName": "From lecture",
+              "amount": "lecture.amountPerSession",
+              "paymentStatus": "TO_BE_PAID",
+              "createdAt": "Current timestamp"
+            }
+          },
+  
+          {
+            "name": "Cancel Lecture",
+            "description": "Cancel a lecture (Coordinator only). Also cancels associated payment if exists.",
+            "method": "PATCH",
+            "endpoint": "/lectures/:id/cancel",
+            "authentication": "Required",
+            "accessRoles": ["COORDINATOR"],
+            
+            "pathParams": {
+              "id": "Lecture's ObjectId"
+            },
+            
+            "requestBody": {
+              "cancellationReason": {
+                "type": "String",
+                "required": true,
+                "description": "Reason for cancellation"
+              }
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "message": "Lecture cancelled successfully"
+              }
+            },
+            
+            "businessLogic": [
+              "Set status = CANCELLED",
+              "Set cancelledAt = current timestamp",
+              "Set cancelledBy = coordinator's userId from JWT",
+              "Set cancellationReason from request",
+              "If payment exists, update payment.paymentStatus = CANCELLED",
+              "Create audit log entry",
+              "Create notification for POP"
+            ]
+          },
+  
+          {
+            "name": "Delete Draft Lecture",
+            "description": "Delete a draft lecture (Coordinator only)",
+            "method": "DELETE",
+            "endpoint": "/lectures/:id",
+            "authentication": "Required",
+            "accessRoles": ["COORDINATOR"],
+            
+            "pathParams": {
+              "id": "Lecture's ObjectId"
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "message": "Draft lecture deleted successfully"
+              }
+            },
+            
+            "businessLogic": [
+              "Verify lecture.isDraft = true (can only delete drafts)",
+              "Delete lecture from database",
+              "Create audit log entry"
+            ]
+          }
+        ]
+      },
+  
+      {
+        "module": "PAYMENTS",
+        "description": "Payment tracking with dual confirmation workflow",
+        "baseEndpoint": "/payments",
+        
+        "endpoints": [
+          {
+            "name": "Get All Payments",
+            "description": "Get paginated list of payments with filtering (role-based access)",
+            "method": "GET",
+            "endpoint": "/payments",
+            "authentication": "Required",
+            "accessRoles": ["POP", "HOD", "COORDINATOR"],
+            
+            "queryParams": {
+              "page": "Number (default: 1)",
+              "limit": "Number (default: 10)",
+              "paymentStatus": "Filter by status (TO_BE_PAID | CONFIRMATION_PENDING | COMPLETED | CANCELLED)",
+              "popId": "Filter by POP",
+              "department": "Filter by department",
+              "fromDate": "Filter from date",
+              "toDate": "Filter to date",
+              "sortBy": "Field to sort (createdAt, amount)",
+              "sortOrder": "asc | desc"
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "data": [
+                  {
+                    "_id": "ObjectId",
+                    "lectureId": "ObjectId",
+                    "lectureName": "String",
+                    "lectureDate": "ISO Date",
+                    "popId": "ObjectId",
+                    "popName": "String",
+                    "department": "String",
+                    "amount": 10000,
+                    "paymentStatus": "TO_BE_PAID | CONFIRMATION_PENDING | COMPLETED | CANCELLED",
+                    "paidByCoordinatorAt": "ISO Date or null",
+                    "receivedByPOPAt": "ISO Date or null",
+                    "transactionReference": "String",
+                    "paymentMode": "String",
+                    "remarks": "String",
+                    "createdAt": "ISO Date"
+                  }
+                ],
+                "pagination": {
+                  "currentPage": 1,
+                  "totalPages": 8,
+                  "totalItems": 75,
+                  "itemsPerPage": 10,
+                  "hasNextPage": true,
+                  "hasPrevPage": false
+                }
+              }
+            },
+            
+            "roleBasedFiltering": {
+              "POP": "Automatically filter by popId from JWT",
+              "HOD": "Automatically filter by department from JWT",
+              "COORDINATOR": "Can see all payments"
+            }
+          },
+  
+          {
+            "name": "Get Payment by ID",
+            "description": "Get detailed payment information",
+            "method": "GET",
+            "endpoint": "/payments/:id",
+            "authentication": "Required",
+            "accessRoles": ["POP", "HOD", "COORDINATOR"],
+            
+            "pathParams": {
+              "id": "Payment's ObjectId"
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "data": {
+                  "_id": "ObjectId",
+                  "lectureId": "ObjectId",
+                  "lecture": {
+                    "_id": "ObjectId",
+                    "lectureName": "String",
+                    "lectureDate": "ISO Date",
+                    "department": "String",
+                    "conceptsExplained": "String",
+                    "attendeesCount": 45
+                  },
+                  "popId": "ObjectId",
+                  "popName": "String",
+                  "coordinatorId": "ObjectId",
+                  "coordinatorName": "String",
+                  "amount": 10000,
+                  "paymentStatus": "String",
+                  "paidByCoordinatorAt": "ISO Date",
+                  "receivedByPOPAt": "ISO Date",
+                  "transactionReference": "String",
+                  "paymentMode": "CASH | BANK_TRANSFER | CHEQUE | UPI | OTHER",
+                  "remarks": "String",
+                  "createdAt": "ISO Date",
+                  "updatedAt": "ISO Date"
+                }
+              }
+            }
+          },
+  
+          {
+            "name": "Get Payment by Lecture ID",
+            "description": "Get payment details for a specific lecture",
+            "method": "GET",
+            "endpoint": "/payments/lecture/:lectureId",
+            "authentication": "Required",
+            "accessRoles": ["POP", "HOD", "COORDINATOR"],
+            
+            "pathParams": {
+              "lectureId": "Lecture's ObjectId"
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "data": {
+                  "_id": "ObjectId",
+                  "lectureId": "ObjectId",
+                  "amount": 10000,
+                  "paymentStatus": "String",
+                  "paidByCoordinatorAt": "ISO Date",
+                  "receivedByPOPAt": "ISO Date"
+                }
+              }
+            }
+          },
+  
+          {
+            "name": "Mark Payment as Paid",
+            "description": "Coordinator marks payment as paid (first confirmation)",
+            "method": "PATCH",
+            "endpoint": "/payments/:id/mark-paid",
+            "authentication": "Required",
+            "accessRoles": ["COORDINATOR"],
+            
+            "pathParams": {
+              "id": "Payment's ObjectId"
+            },
+            
+            "requestBody": {
+              "transactionReference": {
+                "type": "String",
+                "required": false,
+                "description": "Transaction ID or reference number"
+              },
+              "paymentMode": {
+                "type": "String",
+                "enum": ["CASH", "BANK_TRANSFER", "CHEQUE", "UPI", "OTHER"],
+                "required": false
+              },
+              "remarks": {
+                "type": "String",
+                "required": false
+              }
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "message": "Payment marked as paid. Awaiting POP confirmation.",
+                "data": {
+                  "_id": "ObjectId",
+                  "paymentStatus": "CONFIRMATION_PENDING",
+                  "paidByCoordinatorAt": "ISO Date",
+                  "transactionReference": "String",
+                  "paymentMode": "String"
+                }
+              }
+            },
+            
+            "businessLogic": [
+              "Verify current status is TO_BE_PAID",
+              "Set paymentStatus = CONFIRMATION_PENDING",
+              "Set paidByCoordinatorAt = current timestamp",
+              "Set coordinatorId = current user from JWT",
+              "Update transactionReference, paymentMode, remarks if provided",
+              "Create audit log entry",
+              "Create notification for POP (Payment done, please confirm receipt)"
+            ]
+          },
+  
+          {
+            "name": "Confirm Payment Received",
+            "description": "POP confirms payment received (second confirmation, completes payment flow)",
+            "method": "PATCH",
+            "endpoint": "/payments/:id/confirm-received",
+            "authentication": "Required",
+            "accessRoles": ["POP"],
+            
+            "pathParams": {
+              "id": "Payment's ObjectId"
+            },
+            
+            "requestBody": {
+              "remarks": {
+                "type": "String",
+                "required": false,
+                "description": "Optional remarks from POP"
+              }
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "message": "Payment confirmed as received",
+                "data": {
+                  "_id": "ObjectId",
+                  "paymentStatus": "COMPLETED",
+                  "receivedByPOPAt": "ISO Date"
+                }
+              }
+            },
+            
+            "businessLogic": [
+              "Verify payment.popId matches userId from JWT (POP can only confirm own payments)",
+              "Verify current status is CONFIRMATION_PENDING",
+              "Set paymentStatus = COMPLETED",
+              "Set receivedByPOPAt = current timestamp",
+              "Update remarks if provided",
+              "Create audit log entry",
+              "Create notification for Coordinator (POP confirmed payment receipt)"
+            ]
+          },
+  
+          {
+            "name": "Get Payment Summary",
+            "description": "Get aggregated payment summary (for dashboard)",
+            "method": "GET",
+            "endpoint": "/payments/summary",
+            "authentication": "Required",
+            "accessRoles": ["POP", "HOD", "COORDINATOR"],
+            
+            "queryParams": {
+              "popId": "Filter by POP (optional for Coordinator/HOD)",
+              "department": "Filter by department (optional)",
+              "fromDate": "Date range start",
+              "toDate": "Date range end"
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "data": {
+                  "totalAmount": 150000,
+                  "toBePaid": {
+                    "count": 5,
+                    "amount": 50000
+                  },
+                  "confirmationPending": {
+                    "count": 3,
+                    "amount": 30000
+                  },
+                  "completed": {
+                    "count": 10,
+                    "amount": 100000
+                  },
+                  "cancelled": {
+                    "count": 2,
+                    "amount": 20000
+                  }
+                }
+              }
+            },
+            
+            "roleBasedFiltering": {
+              "POP": "Automatically filter by popId from JWT",
+              "HOD": "Automatically filter by department from JWT",
+              "COORDINATOR": "Can see all or filter by popId/department"
+            }
+          }
+        ]
+      },
+  
+      {
+        "module": "DASHBOARD",
+        "description": "Role-specific dashboard metrics and statistics",
+        "baseEndpoint": "/dashboard",
+        
+        "endpoints": [
+          {
+            "name": "Coordinator Dashboard",
+            "description": "Get comprehensive dashboard data for Coordinator",
+            "method": "GET",
+            "endpoint": "/dashboard/coordinator",
+            "authentication": "Required",
+            "accessRoles": ["COORDINATOR"],
+            
+            "queryParams": {
+              "fromDate": "Optional date range start",
+              "toDate": "Optional date range end"
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "data": {
+                  "metrics": {
+                    "totalPOPs": 15,
+                    "activePOPs": 12,
+                    "totalLectures": 95,
+                    "upcomingLectures": 10,
+                    "completedLectures": 80,
+                    "cancelledLectures": 5,
+                    "totalPayments": 800000,
+                    "pendingPayments": 150000,
+                    "completedPayments": 650000
+                  },
+                  "recentLectures": [
+                    {
+                      "_id": "ObjectId",
+                      "lectureName": "String",
+                      "popName": "String",
+                      "department": "String",
+                      "lectureDate": "ISO Date",
+                      "status": "String",
+                      "amountPerSession": 10000
+                    }
+                  ],
+                  "pendingActions": {
+                    "lecturesAwaitingCompletion": 5,
+                    "paymentsAwaitingConfirmation": 3
+                  },
+                  "departmentWiseStats": [
+                    {
+                      "department": "Computer Science",
+                      "lectureCount": 25,
+                      "totalAmount": 250000
+                    },
+                    {
+                      "department": "Electronics",
+                      "lectureCount": 20,
+                      "totalAmount": 200000
+                    }
+                  ],
+                  "monthlyTrends": [
+                    {
+                      "month": "2026-03",
+                      "lectureCount": 15,
+                      "totalAmount": 150000
+                    },
+                    {
+                      "month": "2026-02",
+                      "lectureCount": 20,
+                      "totalAmount": 200000
+                    }
+                  ]
+                }
+              }
+            }
+          },
+  
+          {
+            "name": "HOD Dashboard",
+            "description": "Get dashboard data for HOD (department-specific, read-only)",
+            "method": "GET",
+            "endpoint": "/dashboard/hod",
+            "authentication": "Required",
+            "accessRoles": ["HOD"],
+            
+            "queryParams": {
+              "fromDate": "Optional date range start",
+              "toDate": "Optional date range end"
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "data": {
+                  "department": "Computer Science (from JWT)",
+                  "metrics": {
+                    "totalPOPs": 5,
+                    "totalLectures": 25,
+                    "completedLectures": 20,
+                    "upcomingLectures": 3,
+                    "totalPayments": 250000,
+                    "completedPayments": 200000,
+                    "pendingPayments": 50000
+                  },
+                  "popPerformance": [
+                    {
+                      "popId": "ObjectId",
+                      "popName": "Dr. Rajesh Kumar",
+                      "lecturesDelivered": 8,
+                      "avgAttendees": 45,
+                      "totalEarned": 80000
+                    }
+                  ],
+                  "recentLectures": [
+                    {
+                      "_id": "ObjectId",
+                      "lectureName": "String",
+                      "popName": "String",
+                      "lectureDate": "ISO Date",
+                      "status": "String",
+                      "attendeesCount": 45
+                    }
+                  ],
+                  "monthlyTrends": [
+                    {
+                      "month": "2026-03",
+                      "lectureCount": 5,
+                      "totalAmount": 50000
+                    }
+                  ]
+                }
+              }
+            },
+            
+            "notes": [
+              "Automatically filter all data by HOD's department from JWT",
+              "HOD can only view data for their department"
+            ]
+          },
+  
+          {
+            "name": "POP Dashboard",
+            "description": "Get dashboard data for POP (personal stats)",
+            "method": "GET",
+            "endpoint": "/dashboard/pop",
+            "authentication": "Required",
+            "accessRoles": ["POP"],
+            
+            "queryParams": {
+              "fromDate": "Optional date range start",
+              "toDate": "Optional date range end"
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "data": {
+                  "metrics": {
+                    "totalLectures": 15,
+                    "completedLectures": 12,
+                    "upcomingLectures": 3,
+                    "totalEarned": 120000,
+                    "amountReceived": 100000,
+                    "pendingConfirmation": 20000,
+                    "avgAttendeesPerLecture": 42
+                  },
+                  "recentLectures": [
+                    {
+                      "_id": "ObjectId",
+                      "lectureName": "String",
+                      "lectureDate": "ISO Date",
+                      "status": "String",
+                      "attendeesCount": 45,
+                      "amountPerSession": 10000,
+                      "paymentStatus": "COMPLETED"
+                    }
+                  ],
+                  "upcomingLectures": [
+                    {
+                      "_id": "ObjectId",
+                      "lectureName": "String",
+                      "department": "String",
+                      "lectureDate": "ISO Date"
+                    }
+                  ],
+                  "pendingActions": {
+                    "lecturesAwaitingCompletion": 1,
+                    "paymentsAwaitingConfirmation": 2
+                  },
+                  "monthlyEarnings": [
+                    {
+                      "month": "2026-03",
+                      "lectureCount": 3,
+                      "totalEarned": 30000,
+                      "received": 20000
+                    }
+                  ]
+                }
+              }
+            },
+            
+            "notes": [
+              "Automatically filter all data by POP's userId from JWT",
+              "POP can only view their own data"
+            ]
+          }
+        ]
+      },
+  
+      {
+        "module": "PROFILE",
+        "description": "User profile management (all roles)",
+        "baseEndpoint": "/profile",
+        
+        "endpoints": [
+          {
+            "name": "Get My Profile",
+            "description": "Get current user's profile details",
+            "method": "GET",
+            "endpoint": "/profile",
+            "authentication": "Required",
+            "accessRoles": ["POP", "HOD", "COORDINATOR"],
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "data": {
+                  "_id": "ObjectId",
+                  "name": "String",
+                  "email": "String",
+                  "popId": "String (if POP)",
+                  "employeeId": "String (if HOD/Coordinator)",
+                  "role": "String",
+                  "department": "String",
+                  "phone": "String",
+                  "designation": "String",
+                  "status": "ACTIVE",
+                  "profileImageId": "ObjectId or null",
+                  "profileImageUrl": "/api/v1/profile/image (if exists)",
+                  "lastLogin": "ISO Date",
+                  "createdAt": "ISO Date",
+                  "updatedAt": "ISO Date"
+                }
+              }
+            },
+            
+            "notes": [
+              "Extract userId from JWT token",
+              "Return fresh profile data"
+            ]
+          },
+  
+          {
+            "name": "Update My Profile",
+            "description": "Update current user's profile (limited fields)",
+            "method": "PUT",
+            "endpoint": "/profile",
+            "authentication": "Required",
+            "accessRoles": ["POP", "HOD", "COORDINATOR"],
+            
+            "requestBody": {
+              "name": {
+                "type": "String",
+                "required": false
+              },
+              "phone": {
+                "type": "String",
+                "required": false
+              },
+              "designation": {
+                "type": "String",
+                "required": false
+              }
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "message": "Profile updated successfully",
+                "data": {
+                  "_id": "ObjectId",
+                  "name": "String",
+                  "phone": "String",
+                  "designation": "String",
+                  "updatedAt": "ISO Date"
+                }
+              }
+            },
+            
+            "notes": [
+              "Users cannot change: email, role, department, popId, employeeId, status",
+              "Update updatedAt timestamp",
+              "Create audit log entry"
+            ]
+          },
+  
+          {
+            "name": "Upload Profile Image",
+            "description": "Upload or update profile picture (base64)",
+            "method": "POST",
+            "endpoint": "/profile/image",
+            "authentication": "Required",
+            "accessRoles": ["POP", "HOD", "COORDINATOR"],
+            
+            "requestBody": {
+              "imageBase64": {
+                "type": "String",
+                "required": true,
+                "description": "Base64 encoded image data (with data:image/... prefix)",
+                "maxSize": "5MB",
+                "allowedTypes": ["image/jpeg", "image/jpg", "image/png", "image/webp"]
+              }
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "message": "Profile image uploaded successfully",
+                "data": {
+                  "profileImageId": "ObjectId",
+                  "imageUrl": "/api/v1/profile/image"
+                }
+              }
+            },
+            
+            "businessLogic": [
+              "Extract userId from JWT",
+              "Validate image format and size",
+              "Check if user already has profile image",
+              "If exists: UPDATE userProfileImages, else: INSERT new",
+              "UPDATE users.profileImageId with new image ID",
+              "Create audit log entry"
+            ]
+          },
+  
+          {
+            "name": "Get Profile Image",
+            "description": "Get current user's profile image",
+            "method": "GET",
+            "endpoint": "/profile/image",
+            "authentication": "Required",
+            "accessRoles": ["POP", "HOD", "COORDINATOR"],
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "data": {
+                  "imageBase64": "data:image/jpeg;base64,...",
+                  "fileType": "image/jpeg",
+                  "uploadedAt": "ISO Date"
+                }
+              }
+            }
+          },
+  
+          {
+            "name": "Get User Profile Image by ID",
+            "description": "Get any user's profile image (for Coordinator to view user profiles)",
+            "method": "GET",
+            "endpoint": "/profile/image/:userId",
+            "authentication": "Required",
+            "accessRoles": ["COORDINATOR", "HOD"],
+            
+            "pathParams": {
+              "userId": "User's ObjectId"
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "data": {
+                  "imageBase64": "data:image/jpeg;base64,...",
+                  "fileType": "image/jpeg",
+                  "uploadedAt": "ISO Date"
+                }
+              }
+            }
+          },
+  
+          {
+            "name": "Delete Profile Image",
+            "description": "Delete current user's profile image",
+            "method": "DELETE",
+            "endpoint": "/profile/image",
+            "authentication": "Required",
+            "accessRoles": ["POP", "HOD", "COORDINATOR"],
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "message": "Profile image deleted successfully"
+              }
+            },
+            
+            "businessLogic": [
+              "Extract userId from JWT",
+              "DELETE from userProfileImages where userId",
+              "UPDATE users set profileImageId = null",
+              "Create audit log entry"
+            ]
+          }
+        ]
+      },
+  
+      {
+        "module": "NOTIFICATIONS",
+        "description": "User notifications and alerts",
+        "baseEndpoint": "/notifications",
+        
+        "endpoints": [
+          {
+            "name": "Get My Notifications",
+            "description": "Get paginated list of current user's notifications",
+            "method": "GET",
+            "endpoint": "/notifications",
+            "authentication": "Required",
+            "accessRoles": ["POP", "HOD", "COORDINATOR"],
+            
+            "queryParams": {
+              "page": "Number (default: 1)",
+              "limit": "Number (default: 20)",
+              "isRead": "Filter by read status (true | false)",
+              "type": "Filter by type"
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "data": [
+                  {
+                    "_id": "ObjectId",
+                    "type": "LECTURE_ASSIGNED | PAYMENT_DONE | PAYMENT_RECEIVED | etc.",
+                    "title": "String",
+                    "message": "String",
+                    "relatedEntityType": "LECTURE | PAYMENT | USER",
+                    "relatedEntityId": "ObjectId",
+                    "actionUrl": "/pop/lectures or /coordinator/payments",
+                    "isRead": false,
+                    "readAt": null,
+                    "createdAt": "ISO Date"
+                  }
+                ],
+                "pagination": {
+                  "currentPage": 1,
+                  "totalPages": 3,
+                  "totalItems": 45,
+                  "itemsPerPage": 20,
+                  "hasNextPage": true,
+                  "hasPrevPage": false
+                }
+              }
+            },
+            
+            "notes": [
+              "Automatically filter by userId from JWT",
+              "Sort by createdAt DESC (newest first)"
+            ]
+          },
+  
+          {
+            "name": "Get Unread Notification Count",
+            "description": "Get count of unread notifications (for badge)",
+            "method": "GET",
+            "endpoint": "/notifications/unread-count",
+            "authentication": "Required",
+            "accessRoles": ["POP", "HOD", "COORDINATOR"],
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "data": {
+                  "unreadCount": 5
+                }
+              }
+            }
+          },
+  
+          {
+            "name": "Mark Notification as Read",
+            "description": "Mark a single notification as read",
+            "method": "PATCH",
+            "endpoint": "/notifications/:id/read",
+            "authentication": "Required",
+            "accessRoles": ["POP", "HOD", "COORDINATOR"],
+            
+            "pathParams": {
+              "id": "Notification's ObjectId"
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "message": "Notification marked as read"
+              }
+            },
+            
+            "businessLogic": [
+              "Verify notification belongs to current user (userId from JWT)",
+              "Set isRead = true",
+              "Set readAt = current timestamp"
+            ]
+          },
+  
+          {
+            "name": "Mark All Notifications as Read",
+            "description": "Mark all user's notifications as read",
+            "method": "PATCH",
+            "endpoint": "/notifications/read-all",
+            "authentication": "Required",
+            "accessRoles": ["POP", "HOD", "COORDINATOR"],
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "message": "All notifications marked as read",
+                "data": {
+                  "updatedCount": 15
+                }
+              }
+            },
+            
+            "businessLogic": [
+              "UPDATE notifications SET isRead=true, readAt=NOW WHERE userId=currentUser AND isRead=false"
+            ]
+          },
+  
+          {
+            "name": "Delete Notification",
+            "description": "Delete a single notification",
+            "method": "DELETE",
+            "endpoint": "/notifications/:id",
+            "authentication": "Required",
+            "accessRoles": ["POP", "HOD", "COORDINATOR"],
+            
+            "pathParams": {
+              "id": "Notification's ObjectId"
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "message": "Notification deleted successfully"
+              }
+            },
+            
+            "businessLogic": [
+              "Verify notification belongs to current user",
+              "DELETE from notifications"
+            ]
+          }
+        ]
+      },
+  
+      {
+        "module": "DEPARTMENTS",
+        "description": "Department master data management",
+        "baseEndpoint": "/departments",
+        
+        "endpoints": [
+          {
+            "name": "Get All Departments",
+            "description": "Get list of all departments (for dropdowns)",
+            "method": "GET",
+            "endpoint": "/departments",
+            "authentication": "Required",
+            "accessRoles": ["POP", "HOD", "COORDINATOR"],
+            
+            "queryParams": {
+              "isActive": "Filter by active status (default: true)"
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "data": [
+                  {
+                    "_id": "ObjectId",
+                    "code": "CSE",
+                    "name": "Computer Science",
+                    "hodId": "ObjectId",
+                    "hodName": "Dr. XYZ",
+                    "isActive": true
+                  },
+                  {
+                    "_id": "ObjectId",
+                    "code": "ECE",
+                    "name": "Electronics",
+                    "hodId": "ObjectId",
+                    "hodName": "Prof. ABC",
+                    "isActive": true
+                  }
+                ]
+              }
+            }
+          },
+  
+          {
+            "name": "Create Department",
+            "description": "Create new department (Coordinator only)",
+            "method": "POST",
+            "endpoint": "/departments",
+            "authentication": "Required",
+            "accessRoles": ["COORDINATOR"],
+            
+            "requestBody": {
+              "code": {
+                "type": "String",
+                "required": true,
+                "description": "Short code (e.g., CSE, ECE)"
+              },
+              "name": {
+                "type": "String",
+                "required": true,
+                "description": "Full department name"
+              },
+              "hodId": {
+                "type": "ObjectId",
+                "required": false,
+                "description": "HOD user ID"
+              }
+            },
+            
+            "responseSuccess": {
+              "status": 201,
+              "body": {
+                "success": true,
+                "message": "Department created successfully",
+                "data": {
+                  "_id": "ObjectId",
+                  "code": "CSE",
+                  "name": "Computer Science",
+                  "hodId": "ObjectId",
+                  "isActive": true
+                }
+              }
+            }
+          },
+  
+          {
+            "name": "Update Department",
+            "description": "Update department details",
+            "method": "PUT",
+            "endpoint": "/departments/:id",
+            "authentication": "Required",
+            "accessRoles": ["COORDINATOR"],
+            
+            "pathParams": {
+              "id": "Department's ObjectId"
+            },
+            
+            "requestBody": {
+              "name": {
+                "type": "String",
+                "required": false
+              },
+              "hodId": {
+                "type": "ObjectId",
+                "required": false
+              },
+              "isActive": {
+                "type": "Boolean",
+                "required": false
+              }
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "message": "Department updated successfully"
+              }
+            }
+          }
+        ]
+      },
+  
+      {
+        "module": "AUDIT LOGS",
+        "description": "System audit trail (read-only for transparency)",
+        "baseEndpoint": "/audit-logs",
+        
+        "endpoints": [
+          {
+            "name": "Get Audit Logs",
+            "description": "Get paginated audit logs with filtering",
+            "method": "GET",
+            "endpoint": "/audit-logs",
+            "authentication": "Required",
+            "accessRoles": ["COORDINATOR", "HOD"],
+            
+            "queryParams": {
+              "page": "Number (default: 1)",
+              "limit": "Number (default: 50)",
+              "userId": "Filter by user who performed action",
+              "action": "Filter by action type",
+              "entityType": "Filter by entity (USER | LECTURE | PAYMENT)",
+              "fromDate": "Date range start",
+              "toDate": "Date range end"
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "data": [
+                  {
+                    "_id": "ObjectId",
+                    "userId": "ObjectId",
+                    "userName": "String",
+                    "userRole": "COORDINATOR",
+                    "action": "MARK_PAYMENT_DONE",
+                    "entityType": "PAYMENT",
+                    "entityId": "ObjectId",
+                    "description": "Coordinator marked payment of ₹10,000 as done for lecture 'ML Basics'",
+                    "changes": {
+                      "paymentStatus": {
+                        "before": "TO_BE_PAID",
+                        "after": "CONFIRMATION_PENDING"
+                      }
+                    },
+                    "ipAddress": "192.168.1.100",
+                    "userAgent": "Mozilla/5.0...",
+                    "createdAt": "ISO Date"
+                  }
+                ],
+                "pagination": {}
+              }
+            },
+            
+            "notes": [
+              "HOD can only view logs for their department",
+              "COORDINATOR can view all logs"
+            ]
+          }
+        ]
+      },
+  
+      {
+        "module": "SYSTEM SETTINGS",
+        "description": "Global system configuration",
+        "baseEndpoint": "/settings",
+        
+        "endpoints": [
+          {
+            "name": "Get All Settings",
+            "description": "Get all system settings",
+            "method": "GET",
+            "endpoint": "/settings",
+            "authentication": "Required",
+            "accessRoles": ["COORDINATOR"],
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "data": [
+                  {
+                    "_id": "ObjectId",
+                    "key": "DEFAULT_AMOUNT_PER_SESSION",
+                    "value": 10000,
+                    "dataType": "NUMBER",
+                    "description": "Default payment per lecture",
+                    "category": "PAYMENT",
+                    "isEditable": true
+                  },
+                  {
+                    "_id": "ObjectId",
+                    "key": "ACADEMIC_YEAR",
+                    "value": "2025-2026",
+                    "dataType": "STRING",
+                    "description": "Current academic year",
+                    "category": "GENERAL",
+                    "isEditable": true
+                  }
+                ]
+              }
+            }
+          },
+  
+          {
+            "name": "Get Setting by Key",
+            "description": "Get a specific setting",
+            "method": "GET",
+            "endpoint": "/settings/:key",
+            "authentication": "Required",
+            "accessRoles": ["COORDINATOR"],
+            
+            "pathParams": {
+              "key": "Setting key (e.g., DEFAULT_AMOUNT_PER_SESSION)"
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "data": {
+                  "key": "DEFAULT_AMOUNT_PER_SESSION",
+                  "value": 10000,
+                  "dataType": "NUMBER",
+                  "description": "Default payment per lecture"
+                }
+              }
+            }
+          },
+  
+          {
+            "name": "Update Setting",
+            "description": "Update a system setting",
+            "method": "PUT",
+            "endpoint": "/settings/:key",
+            "authentication": "Required",
+            "accessRoles": ["COORDINATOR"],
+            
+            "pathParams": {
+              "key": "Setting key"
+            },
+            
+            "requestBody": {
+              "value": {
+                "type": "Mixed",
+                "required": true,
+                "description": "New value (type must match dataType)"
+              }
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "message": "Setting updated successfully",
+                "data": {
+                  "key": "DEFAULT_AMOUNT_PER_SESSION",
+                  "value": 12000,
+                  "updatedAt": "ISO Date"
+                }
+              }
+            },
+            
+            "businessLogic": [
+              "Verify isEditable = true",
+              "Validate value matches dataType",
+              "Update value and updatedAt",
+              "Set updatedBy = current coordinator",
+              "Create audit log entry"
+            ]
+          }
+        ]
+      },
+  
+      {
+        "module": "REPORTS",
+        "description": "Generate and export reports",
+        "baseEndpoint": "/reports",
+        
+        "endpoints": [
+          {
+            "name": "Generate Monthly Report",
+            "description": "Generate comprehensive monthly report",
+            "method": "GET",
+            "endpoint": "/reports/monthly",
+            "authentication": "Required",
+            "accessRoles": ["COORDINATOR", "HOD"],
+            
+            "queryParams": {
+              "month": "Month (1-12)",
+              "year": "Year (YYYY)",
+              "department": "Filter by department (optional for Coordinator)",
+              "format": "json | csv | pdf (default: json)"
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "data": {
+                  "period": "March 2026",
+                  "summary": {
+                    "totalLectures": 15,
+                    "totalAmount": 150000,
+                    "completedPayments": 120000,
+                    "pendingPayments": 30000
+                  },
+                  "departmentWise": [
+                    {
+                      "department": "Computer Science",
+                      "lectureCount": 10,
+                      "totalAmount": 100000
+                    }
+                  ],
+                  "popWise": [
+                    {
+                      "popName": "Dr. Rajesh Kumar",
+                      "lectureCount": 5,
+                      "totalAmount": 50000,
+                      "avgAttendees": 45
+                    }
+                  ],
+                  "lectures": [
+                    {
+                      "date": "ISO Date",
+                      "lectureName": "String",
+                      "popName": "String",
+                      "department": "String",
+                      "attendees": 45,
+                      "amount": 10000,
+                      "paymentStatus": "COMPLETED"
+                    }
+                  ]
+                }
+              }
+            },
+            
+            "notes": [
+              "If format=csv, return CSV file",
+              "If format=pdf, return PDF file",
+              "HOD automatically filtered by department"
+            ]
+          },
+  
+          {
+            "name": "Generate POP Performance Report",
+            "description": "Generate detailed POP performance report",
+            "method": "GET",
+            "endpoint": "/reports/pop-performance",
+            "authentication": "Required",
+            "accessRoles": ["COORDINATOR", "HOD"],
+            
+            "queryParams": {
+              "popId": "Specific POP (optional)",
+              "fromDate": "Date range start",
+              "toDate": "Date range end",
+              "department": "Filter by department",
+              "format": "json | csv | pdf"
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "data": [
+                  {
+                    "popId": "ObjectId",
+                    "popName": "Dr. Rajesh Kumar",
+                    "department": "Computer Science",
+                    "totalLectures": 15,
+                    "completedLectures": 12,
+                    "cancelledLectures": 1,
+                    "upcomingLectures": 2,
+                    "totalEarned": 120000,
+                    "avgAttendeesPerLecture": 42,
+                    "lectureDetails": []
+                  }
+                ]
+              }
+            }
+          },
+  
+          {
+            "name": "Generate Payment Report",
+            "description": "Generate detailed payment report",
+            "method": "GET",
+            "endpoint": "/reports/payments",
+            "authentication": "Required",
+            "accessRoles": ["COORDINATOR", "HOD"],
+            
+            "queryParams": {
+              "fromDate": "Date range start",
+              "toDate": "Date range end",
+              "paymentStatus": "Filter by status",
+              "department": "Filter by department",
+              "format": "json | csv | pdf"
+            },
+            
+            "responseSuccess": {
+              "status": 200,
+              "body": {
+                "success": true,
+                "data": {
+                  "summary": {
+                    "totalPayments": 150000,
+                    "completedPayments": 120000,
+                    "pendingPayments": 30000
+                  },
+                  "payments": [
+                    {
+                      "date": "ISO Date",
+                      "lectureName": "String",
+                      "popName": "String",
+                      "department": "String",
+                      "amount": 10000,
+                      "paymentStatus": "COMPLETED",
+                      "paidDate": "ISO Date",
+                      "receivedDate": "ISO Date"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      }
+    ],
+  
+    "webhooks": {
+      "description": "Optional webhook support for external integrations",
+      "events": [
+        "lecture.created",
+        "lecture.completed",
+        "lecture.cancelled",
+        "payment.marked_paid",
+        "payment.confirmed_received",
+        "user.created",
+        "user.deactivated"
+      ],
+      "note": "Webhook implementation is optional and can be added in future versions"
+    },
+  
+    "rateLimiting": {
+      "description": "Rate limiting to prevent abuse",
+      "limits": {
+        "login": "5 requests per minute per IP",
+        "default": "100 requests per minute per user",
+        "reports": "10 requests per minute per user"
+      },
+      "headers": {
+        "X-RateLimit-Limit": "Maximum requests allowed",
+        "X-RateLimit-Remaining": "Requests remaining",
+        "X-RateLimit-Reset": "Unix timestamp when limit resets"
+      }
+    },
+  
+    "versionHistory": [
+      {
+        "version": "1.0.0",
+        "date": "2026-03-19",
+        "changes": [
+          "Initial API specification",
+          "Complete CRUD for users, lectures, payments",
+          "Role-based dashboards",
+          "Dual confirmation payment workflow",
+          "Profile image upload (base64)",
+          "Notifications system",
+          "Audit logging",
+          "Department management",
+          "System settings",
+          "Report generation"
+        ]
+      }
+    ],
+  
+    "implementationNotes": {
+      "authentication": [
+        "Use JWT tokens stored in httpOnly cookies or Authorization header",
+        "Implement refresh token rotation for security",
+        "Tokens should include: userId, role, department, email",
+        "Set appropriate token expiry times"
+      ],
+      
+      "security": [
+        "All passwords must be hashed with bcrypt (salt rounds: 10+)",
+        "Implement CORS properly for frontend access",
+        "Validate all inputs on server-side (never trust client)",
+        "Sanitize inputs to prevent injection attacks",
+        "Implement rate limiting on all endpoints",
+        "Use HTTPS in production",
+        "Add CSRF protection for state-changing operations"
+      ],
+      
+      "database": [
+        "Use MongoDB with Mongoose ODM",
+        "Implement proper indexes as defined in db_schema.json",
+        "Use transactions for multi-document operations (e.g., lecture completion + payment creation)",
+        "Implement soft deletes where appropriate",
+        "Regular database backups"
+      ],
+      
+      "errorHandling": [
+        "Return consistent error response structure",
+        "Log all errors server-side",
+        "Don't expose sensitive error details to client",
+        "Implement global error handler middleware"
+      ],
+      
+      "performance": [
+        "Implement pagination for all list endpoints",
+        "Use aggregation pipelines for complex queries",
+        "Cache frequently accessed data (departments, settings)",
+        "Optimize database queries with proper indexes",
+        "Consider implementing Redis for caching"
+      ],
+      
+      "testing": [
+        "Write unit tests for all business logic",
+        "Integration tests for API endpoints",
+        "Test role-based access control thoroughly",
+        "Test payment workflow end-to-end",
+        "Load testing for production readiness"
+      ]
+    }
+  }
+  

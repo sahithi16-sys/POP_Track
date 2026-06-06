@@ -1,0 +1,3 @@
+MongoDB connected: localhost
+Server running on port 5056
+API base: http://localhost:5056/api/v1

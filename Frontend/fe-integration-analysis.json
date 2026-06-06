@@ -1,0 +1,388 @@
+{
+  "meta": {
+    "project": "POP Tracker (frontend)",
+    "path": "POP Tracker/",
+    "stack": {
+      "bundler": "Vite 6",
+      "framework": "React 18",
+      "language": "TypeScript/TSX",
+      "routing": "react-router 7 (createBrowserRouter)",
+      "ui": "Radix UI primitives, shadcn-style components, Tailwind 4, MUI icons, Recharts, Sonner toasts"
+    },
+    "analysis_date": "2026-03-20",
+    "purpose": "Single reference for backend integration order and for UX/Figma review prompts against the real API product (POPTrack)."
+  },
+  "current_data_layer": {
+    "http_client": "None — no fetch(), axios, or API base URL in src/.",
+    "auth": {
+      "mechanism": "localStorage key \"user\" set on successful login",
+      "stored_shape": "{ id, password, role, name } — password should never be persisted when integrating",
+      "note": "JWT access/refresh tokens are not stored; Bearer headers are not sent."
+    },
+    "logout": "localStorage.removeItem(\"user\") in CoordinatorLayout, HODLayout, POPLayout — no backend logout/blacklist call.",
+    "route_guards": "None — deep links to /coordinator, /hod, /pop are not verified against a session or role.",
+    "mock_data": "Inline const arrays in page components (mockLectures, mockPayments, MOCK_USERS, etc.)."
+  },
+  "role_mapping_fe_to_be": {
+    "description": "FE routes and localStorage use lowercase role strings; backend typically uses uppercase enums (COORDINATOR, HOD, POP). Integration must normalize.",
+    "frontend_values": ["coordinator", "hod", "pop"],
+    "normalization_note": "Map JWT claim role to the same branch logic used in LoginPage.navigate(...)."
+  },
+  "routes_inventory": [
+    {
+      "path": "/",
+      "component": "LoginPage.tsx",
+      "layout": null
+    },
+    {
+      "path": "/coordinator",
+      "layout": "CoordinatorLayout.tsx",
+      "children": [
+        { "path": "/coordinator", "component": "Dashboard.tsx", "nav_label": "Dashboard" },
+        { "path": "/coordinator/add-lecture", "component": "AddLecture.tsx", "nav_label": "Add Lecture" },
+        { "path": "/coordinator/lectures", "component": "LecturesHistory.tsx", "nav_label": "Lectures History" },
+        { "path": "/coordinator/payments", "component": "PaymentHistory.tsx", "nav_label": "Payment History" },
+        { "path": "/coordinator/pops", "component": "POPOverview.tsx", "nav_label": "POP Overview" },
+        { "path": "/coordinator/profile", "component": "ProfilePage.tsx", "nav_label": "via header menu only" },
+        { "path": "/coordinator/users", "component": "UserManagement.tsx", "nav_label": "User Management" }
+      ]
+    },
+    {
+      "path": "/hod",
+      "layout": "HODLayout.tsx",
+      "children": [
+        { "path": "/hod", "component": "HODDashboard.tsx", "nav_label": "Dashboard" },
+        { "path": "/hod/pops", "component": "HODPOPOverview.tsx", "nav_label": "POP Overview" },
+        { "path": "/hod/lectures", "component": "HODLectureHistory.tsx", "nav_label": "Lecture History" },
+        { "path": "/hod/payments", "component": "HODPaymentHistory.tsx", "nav_label": "Payment History" },
+        { "path": "/hod/profile", "component": "HODProfile.tsx", "nav_label": "via header menu" }
+      ]
+    },
+    {
+      "path": "/pop",
+      "layout": "POPLayout.tsx",
+      "children": [
+        { "path": "/pop", "component": "POPDashboard.tsx", "nav_label": "Dashboard" },
+        { "path": "/pop/lectures", "component": "POPLectureHistory.tsx", "nav_label": "Lecture History" },
+        { "path": "/pop/payments", "component": "POPPaymentHistory.tsx", "nav_label": "Payment History" },
+        { "path": "/pop/profile", "component": "POPProfile.tsx", "nav_label": "via header menu" }
+      ]
+    }
+  ],
+  "integration_surfaces_by_screen": [
+    {
+      "file": "app/pages/LoginPage.tsx",
+      "integration_priority": 1,
+      "ux_actions": ["Submit email/ID + password", "optional \"Login with Google\" (currently mock — not wired to backend OAuth)"],
+      "data_needed_from_api": {
+        "replace": "MOCK_USERS array and local credential check",
+        "calls": ["POST /api/v1/auth/login with body { identifier, password } (maps to FE field labeled Email / Employee ID / POP ID)"],
+        "persist": ["access token", "refresh token", "user profile subset or refetch GET /api/v1/auth/me or /api/v1/profile per api-schema"],
+        "remove_from_storage": ["plaintext password must not be stored in localStorage"]
+      },
+      "figma_ux_questions": [
+        "Should \"Login with Google\" remain if backend has no OAuth? (avoid dead-end affordance.)",
+        "Show API validation errors (field-level vs single toast) using backend error shape { success, error: { code, message, details } }.",
+        "Post-login: enforce role-appropriate home route and block URL guessing (session guard UX)."
+      ]
+    },
+    {
+      "file": "app/layouts/CoordinatorLayout.tsx | HODLayout.tsx | POPLayout.tsx",
+      "integration_priority": 2,
+      "ux_actions": ["Display user name from storage", "View profile", "Logout"],
+      "data_needed_from_api": {
+        "calls": ["On load: hydrate from /me or JWT + profile; on logout: POST /api/v1/auth/logout if blacklist supported"],
+        "tokens": ["Attach Authorization: Bearer <access> on all child page requests (central client)"]
+      },
+      "figma_ux_questions": [
+        "Session expiry / refresh failure: redirect to login with message?",
+        "Avatar from profile image URL or base64 per backend contract."
+      ]
+    },
+    {
+      "file": "app/pages/coordinator/Dashboard.tsx",
+      "integration_priority": 3,
+      "ux_actions": ["View KPI cards", "bar chart lectures/month", "pie chart payment completed vs pending"],
+      "data_needed_from_api": {
+        "replace": "Hardcoded statsData, lecturesByMonth, paymentData",
+        "calls": ["GET /api/v1/dashboard/coordinator — map aggregates into Recharts data format"]
+      },
+      "figma_ux_questions": [
+        "Confirm labels match API metrics (e.g. \"Monthly Payout Required\" vs backend field names).",
+        "Loading skeletons / empty chart states."
+      ]
+    },
+    {
+      "file": "app/pages/coordinator/AddLecture.tsx",
+      "integration_priority": 3,
+      "ux_actions": ["Pick date", "lecture name", "POP combobox", "department combobox", "amount default ₹10000", "submit / save draft / clear"],
+      "data_needed_from_api": {
+        "replace": "Inline `pops` and `departments` arrays",
+        "calls": [
+          "GET list of POPs for assignment (e.g. /api/v1/users/pops or per api-schema)",
+          "GET /api/v1/departments",
+          "GET /api/v1/settings for DEFAULT_AMOUNT_PER_SESSION to prefill amount",
+          "POST /api/v1/lectures (body per schema — align field names with backend: title vs name, pop user id, scheduled date, etc.)"
+        ],
+        "note": "Save draft is UI-only today; backend may need explicit draft support or defer feature."
+      },
+      "figma_ux_questions": [
+        "If coordinator must pick departmentId vs string name, update combobox to IDs.",
+        "Conflict/validation messaging from Joi (422) on create."
+      ]
+    },
+    {
+      "file": "app/pages/coordinator/LecturesHistory.tsx",
+      "integration_priority": 3,
+      "ux_actions": [
+        "Search/filter by status, payment status, date, POP, department",
+        "Row actions: view details, edit, mark paid (when completed + to-be-paid)"
+      ],
+      "domain_enums_ui": {
+        "lecture_status": ["upcoming", "completed", "cancelled"],
+        "payment_status": ["completed", "to-be-paid", "confirmation-pending", "cancelled"]
+      },
+      "data_needed_from_api": {
+        "replace": "mockLectures, local pops/departments for filters",
+        "calls": [
+          "GET /api/v1/lectures with query filters (or client filter if API is small)",
+          "PATCH /api/v1/lectures/:id for coordinator edits",
+          "Payment: coordinator \"mark paid\" likely maps to payments API (e.g. mark-paid) not lecture PATCH — confirm in api-schema.json",
+          "Cancel lecture: endpoint per schema if UI adds cancel"
+        ],
+        "known_fe_quirk": "POP filter sets popFilter to pop id but filter compares lecture.popName to popFilter — filter logic inconsistent until fixed during integration."
+      },
+      "figma_ux_questions": [
+        "Dual payment flow: after \"Mark Paid\", show \"Confirmation Pending\" until POP confirms — align copy with backend states.",
+        "Edit lecture: which fields are coordinator-editable post-completion?"
+      ]
+    },
+    {
+      "file": "app/pages/coordinator/PaymentHistory.tsx",
+      "integration_priority": 3,
+      "ux_actions": ["Search", "summary cards (total ₹, completed count, pending count)", "view detail dialog"],
+      "domain_enums_ui": {
+        "payment_status": ["completed", "pending", "confirmation-pending"],
+        "note": "FE uses \"pending\" in places; backend may use TO_BE_PAID — align labels and filters."
+      },
+      "data_needed_from_api": {
+        "replace": "mockPayments",
+        "calls": ["GET /api/v1/payments (list/summary per schema)", "Detail view may use lecture + payment embed or GET by id"]
+      },
+      "figma_ux_questions": [
+        "Should coordinator also trigger \"confirm received\" or only POP? (must match backend rules.)",
+        "Table columns: transaction id, mode (CASH/UPI/...), reference numbers if API returns them."
+      ]
+    },
+    {
+      "file": "app/pages/coordinator/POPOverview.tsx",
+      "integration_priority": 4,
+      "ux_actions": ["Search POPs", "add POP dialog", "delete", "view row details"],
+      "data_needed_from_api": {
+        "replace": "mockPOPs",
+        "calls": [
+          "List POP users / stats — likely GET /api/v1/users/pops or aggregated endpoint",
+          "Create POP user: POST /api/v1/users (or dedicated) per schema",
+          "Delete/deactivate: align with backend (soft delete / status vs hard delete)"
+        ]
+      },
+      "figma_ux_questions": [
+        "Aggregates totalLectures/pendingAmount: computed client-side from lectures/payments or returned server-side?",
+        "POP card/table parity with HOD POP Overview for consistency."
+      ]
+    },
+    {
+      "file": "app/pages/coordinator/UserManagement.tsx",
+      "integration_priority": 4,
+      "ux_actions": [
+        "Filters: role, department, status",
+        "Add/edit user modal",
+        "Activate/deactivate (Switch)",
+        "Reset password / key icon flows per UI"
+      ],
+      "data_needed_from_api": {
+        "replace": "initialUsersData useState",
+        "calls": [
+          "GET /api/v1/users (paginated?)",
+          "POST/PATCH users",
+          "Role values: UI uses \"Coordinator\", \"HOD\", \"POP\" — match backend USER_ROLE",
+          "Password reset endpoints if UI exposes admin reset"
+        ]
+      },
+      "figma_ux_questions": [
+        "Inactive users: should they disappear from lists or show strikethrough? (backend USER_STATUS.)",
+        "Permission matrix: only COORDINATOR vs HOD-visible columns."
+      ]
+    },
+    {
+      "file": "app/pages/coordinator/ProfilePage.tsx",
+      "integration_priority": 5,
+      "ux_actions": ["View profile", "edit dialog (name, phone, email, image upload)", "Change Password button (no handler today)"],
+      "data_needed_from_api": {
+        "replace": "useState initial profile object",
+        "calls": ["GET/PATCH /api/v1/profile", "image: base64 per backend", "Change password: POST/PATCH per auth/profile routes in api-schema"]
+      },
+      "figma_ux_questions": [
+        "Which fields are read-only for coordinator (email, employeeId)?",
+        "Password change: modal vs dedicated page; forgot-password link on login."
+      ]
+    },
+    {
+      "file": "app/pages/hod/HODDashboard.tsx",
+      "integration_priority": 3,
+      "ux_actions": ["Stats cards", "lectures/month bar chart", "paid vs pending month chart"],
+      "data_needed_from_api": {
+        "replace": "stats, lecturesData, paymentData mocks",
+        "calls": ["GET /api/v1/dashboard/hod"]
+      },
+      "figma_ux_questions": ["HOD scope: department-scoped data only — label charts accordingly."]
+    },
+    {
+      "file": "app/pages/hod/HODPOPOverview.tsx",
+      "integration_priority": 4,
+      "ux_actions": ["Table of POPs", "view dialog"],
+      "data_needed_from_api": {
+        "replace": "popsData mock",
+        "calls": ["GET /api/v1/users/pops (HOD-authorized subset)"]
+      },
+      "figma_ux_questions": ["Read-only: hide add/edit/delete if backend forbids HOD mutations."]
+    },
+    {
+      "file": "app/pages/hod/HODLectureHistory.tsx",
+      "integration_priority": 4,
+      "ux_actions": ["Search, status filter, read-only table"],
+      "data_needed_from_api": {
+        "replace": "lecturesData mock",
+        "calls": ["GET /api/v1/lectures with HOD scope"]
+      },
+      "figma_ux_questions": ["Align payment status labels with coordinator (\"Paid\" vs \"Payment Received\" vs COMPLETED)."]
+    },
+    {
+      "file": "app/pages/hod/HODPaymentHistory.tsx",
+      "integration_priority": 4,
+      "ux_actions": ["Read-only payments table"],
+      "data_needed_from_api": {
+        "replace": "paymentsData mock",
+        "calls": ["GET /api/v1/payments (HOD scope)"]
+      },
+      "figma_ux_questions": []
+    },
+    {
+      "file": "app/pages/hod/HODProfile.tsx",
+      "integration_priority": 5,
+      "ux_actions": ["Edit profile dialog, avatar upload"],
+      "data_needed_from_api": {
+        "calls": ["Same profile endpoints as other roles; field hodId vs employeeId mapping"]
+      },
+      "figma_ux_questions": []
+    },
+    {
+      "file": "app/pages/pop/POPDashboard.tsx",
+      "integration_priority": 3,
+      "ux_actions": [
+        "Stats cards (lectures delivered, earned, received, pending)",
+        "Pending lectures list → Complete CTA navigates to /pop/lectures",
+        "Pending payments → Confirm CTA navigates to /pop/payments"
+      ],
+      "data_needed_from_api": {
+        "replace": "stats, pendingLectures, pendingPayments arrays",
+        "calls": ["GET /api/v1/dashboard/pop", "or compose from lectures/payments queries"]
+      },
+      "figma_ux_questions": [
+        "Primary actions: complete lecture and confirm payment should ideally deep-link to the specific row/modal, not only list page.",
+        "Clarify \"earned\" vs \"received\" vs backend payment states."
+      ]
+    },
+    {
+      "file": "app/pages/pop/POPLectureHistory.tsx",
+      "integration_priority": 3,
+      "ux_actions": [
+        "List lectures; filters",
+        "Complete flow: attendees count, concepts textarea, attendee list — mocks include isComplete flag"
+      ],
+      "data_needed_from_api": {
+        "replace": "lecturesData mock",
+        "calls": [
+          "GET /api/v1/lectures scoped to POP",
+          "POP marks complete: PATCH .../complete (or equivalent) per api-schema — not generic status in body if API is strict",
+          "Payload fields: attendeeCount, topics/concepts, notes per backend lecture model"
+        ]
+      },
+      "figma_ux_questions": [
+        "Upcoming lectures: disable complete or show scheduled-only view?",
+        "Validation when attendees mandatory for completion."
+      ]
+    },
+    {
+      "file": "app/pages/pop/POPPaymentHistory.tsx",
+      "integration_priority": 3,
+      "ux_actions": ["View details", "Confirm payment for Confirmation Pending rows"],
+      "data_needed_from_api": {
+        "replace": "paymentsData + local state update on confirm",
+        "calls": ["GET payments for POP", "POST/PATCH confirm-received per dual-confirmation flow"]
+      },
+      "figma_ux_questions": [
+        "After confirm: animate state to COMPLETED / Payment Received.",
+        "Show payment mode and payer notes if returned by API."
+      ]
+    },
+    {
+      "file": "app/pages/pop/POPProfile.tsx",
+      "integration_priority": 5,
+      "integration_note": "Same pattern as HODProfile — local state; wire to /profile",
+      "figma_ux_questions": ["Display popId prominently for support/identifier parity with login."]
+    }
+  ],
+  "backend_capabilities_not_represented_in_fe_routes": {
+    "description": "These exist in typical POPTrack backend (per handoff / api-schema); no matching route or nav item in current FE src/app/routes.tsx.",
+    "items": [
+      {
+        "area": "Notifications",
+        "api likely": "/api/v1/notifications",
+        "fe_gap": "No notification bell, list, unread count, or mark-read UI."
+      },
+      {
+        "area": "Audit logs",
+        "api likely": "/api/v1/audit-logs",
+        "fe_gap": "No coordinator/HOD audit viewer (optional for UX phase or MVP+)."
+      },
+      {
+        "area": "Reports",
+        "api likely": "/api/v1/reports/...",
+        "fe_gap": "No reports/export screens; reference docs in imports/ mention reports conceptually only."
+      },
+      {
+        "area": "Settings (system)",
+        "api likely": "/api/v1/settings",
+        "fe_gap": "No dedicated settings page; DEFAULT_AMOUNT only implied in AddLecture default string."
+      },
+      {
+        "area": "Departments management",
+        "api likely": "/api/v1/departments CRUD for coordinator",
+        "fe_gap": "Hardcoded department strings across forms; no admin UI to add/edit departments."
+      },
+      {
+        "area": "Auth flows",
+        "api likely": "refresh, forgot-password, reset-password",
+        "fe_gap": "No refresh token handling; no forgot password UI."
+      }
+    ]
+  },
+  "shared_integration_building_blocks": {
+    "recommended_order": [
+      "1. Env: VITE_API_URL (or similar) → base URL including /api/v1 path segment clarity in one place",
+      "2. api client: attach Bearer, parse { success, data } vs { success: false, error }",
+      "3. token refresh queue or interceptor (match backend refresh contract)",
+      "4. AuthProvider or loader: restore session, role-guard routes",
+      "5. Replace mocks screen-by-screen: Login → layouts/me → dashboards → lectures/payments → users/pops → profile"
+    ],
+    "error_handling_ux": "Map ERROR_CODES from backend constants to user-facing strings; handle 401 (refresh or logout), 403 (wrong role)."
+  },
+  "reference_material_in_repo_not_wired_to_app": [
+    "src/imports/pasted_text/poptrack-project-overview.md",
+    "src/imports/pasted_text/poptrak-db-schema.json"
+  ],
+  "prompt_for_figma_llm_or_design_review": {
+    "summary": "POPTrack FE is a Vite/React multi-role app (Coordinator / HOD / POP). There is no API layer yet: all data is mock arrays and auth is localStorage with demo users. Backend contract lives in sibling folder POP Tracker Backend/api-schema.json with JWT login, role dashboards, lectures (POP completes via dedicated endpoint), dual-step payments (mark paid → confirm received), users/POPs, departments, settings, notifications, audit, reports. Ask Figma/UX to: (1) align navigation and screens with those backend areas or explicitly mark MVP-out (notifications, audit, reports, dept admin), (2) unify payment/lecture status labels with backend enums, (3) remove or replace Google login if not supported, (4) add empty/loading/error patterns for API integration, (5) add session-expired and permission-denied flows, (6) specify HOD read-only vs coordinator write scopes per screen, (7) deepen POP dashboard CTAs to target specific lecture/payment rows."
+  }
+}

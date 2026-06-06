@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Honorarium Report</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+
+      @page {
+        size: A4;
+        margin: 18mm 16mm;
+      }
+
+      body {
+        margin: 0;
+        color: #111;
+        font-family: "Times New Roman", Times, serif;
+        font-size: 14px;
+        line-height: 1.62;
+      }
+
+      .header {
+        text-align: center;
+        padding-bottom: 20px;
+        margin-bottom: 24px;
+      }
+
+      .logo {
+        width: 120px;
+        height: auto;
+        display: inline-block;
+      }
+
+      .title-section {
+        margin: 24px 0 20px;
+        text-align: center;
+        font-weight: 700;
+        color: #1a237e;
+        line-height: 1.5;
+      }
+
+      .title-section p {
+        margin: 4px 0;
+      }
+
+      .top-line {
+        display: flex;
+        justify-content: space-between;
+        gap: 24px;
+        margin: 10px 0 26px;
+        font-weight: 700;
+      }
+
+      p {
+        margin: 0 0 18px;
+      }
+
+      .subject,
+      .body-copy {
+        text-align: justify;
+        margin-bottom: 16px;
+      }
+
+      .subject-label {
+        font-weight: 700;
+      }
+
+      .empty {
+        margin: 24px 0;
+        padding: 10px 12px;
+        border: 1px solid #111;
+        font-weight: 700;
+        text-align: center;
+      }
+
+      .final-line {
+        margin-top: 28px;
+        font-weight: 700;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="header">
+      <img class="logo" src="<%= logoSrc %>" alt="VNRVJIET Logo" />
+    </header>
+
+    <section class="title-section">
+      <p>DEPARTMENT OF <%= branchCode %></p>
+      <p>NOTE SUBMITTED TO THE PRINCIPAL</p>
+    </section>
+
+    <section class="top-line">
+      <div>VNRVJIET/<%= branchCode %>/<%= year %>/</div>
+      <div>Date: <%= monthEndDate %></div>
+    </section>
+
+    <% if (noLectures) { %>
+      <p class="empty">No completed lectures found for selected month</p>
+    <% } %>
+
+    <p class="subject">
+      <span class="subject-label">Subject:</span> Honorarium for <%= popName %>, Professor of
+      Practice, <%= branchCode %> for the Month of <%= monthName %> <%= year %> - Reg:
+      <%= popName %> joined as Professor of Practice in the Department of <%= branchCode %> on
+      <%= joiningDate %>. He is guiding students and faculty towards projects and innovative new
+      technology.
+    </p>
+
+    <p class="body-copy">
+      Approval was taken for giving professional consultancy charges of ₹10,000 per completed lecture, with a total of
+      Rs.<%= totalAmountLabel %>/- (<%= totalAmountWords %> Only) sanctioned by the management per month on a pro-rata basis.
+    </p>
+
+    <p class="final-line">Professional consultancy charges for completed lectures amount to ₹<%= totalAmountLabel %>/-</p>
+  </body>
+</html>

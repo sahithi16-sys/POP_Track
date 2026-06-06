@@ -1,0 +1,247 @@
+{
+  "databaseName": "popTracker",
+  "version": "2.0",
+  "description": "Final Production-Ready MongoDB Schema for POPTrack System with Role-Based Access and Workflow Support",
+
+  "collections": [
+
+    {
+      "name": "users",
+      "description": "Stores all system users (POP, HOD, Coordinator) with role-based access",
+      "schema": {
+        "_id": "ObjectId",
+
+        "name": "String",
+        "email": "String (Unique)",
+        "password": "String (bcrypt hashed)",
+
+        "role": "String (POP | HOD | COORDINATOR)",
+
+        "popId": "String (Unique, only for POP)",
+        "employeeId": "String (Unique, only for HOD/Coordinator)",
+
+        "department": "String",
+        "phone": "String",
+        "designation": "String",
+
+        "status": "String (ACTIVE | INACTIVE)",
+
+        "profileImageId": "ObjectId (ref: userProfileImages)",
+
+        "lastLogin": "Date",
+
+        "createdBy": "ObjectId (ref: users)",
+        "createdAt": "Date",
+        "updatedAt": "Date"
+      }
+    },
+
+    {
+      "name": "userProfileImages",
+      "description": "Stores profile images separately in base64 format",
+      "schema": {
+        "_id": "ObjectId",
+        "userId": "ObjectId (ref: users)",
+        "imageBase64": "String",
+        "fileType": "String",
+        "fileSize": "Number",
+        "uploadedAt": "Date"
+      }
+    },
+
+    {
+      "name": "lectures",
+      "description": "Core entity managing lecture lifecycle",
+      "schema": {
+        "_id": "ObjectId",
+
+        "lectureName": "String",
+        "popId": "ObjectId (ref: users)",
+        "popName": "String",
+
+        "coordinatorId": "ObjectId (ref: users)",
+
+        "department": "String",
+        "lectureDate": "Date",
+
+        "status": "String (UPCOMING | COMPLETED | CANCELLED)",
+
+        "conceptsExplained": "String",
+        "attendeesCount": "Number",
+        "attendeesList": ["String"],
+
+        "isCompletedByPOP": "Boolean",
+
+        "amountPerSession": "Number",
+
+        "isDraft": "Boolean",
+
+        "completedAt": "Date",
+        "cancelledAt": "Date",
+        "cancelledBy": "ObjectId",
+        "cancellationReason": "String",
+
+        "lastModifiedBy": "ObjectId",
+
+        "createdAt": "Date",
+        "updatedAt": "Date"
+      }
+    },
+
+    {
+      "name": "payments",
+      "description": "Tracks payment lifecycle with dual confirmation",
+      "schema": {
+        "_id": "ObjectId",
+
+        "lectureId": "ObjectId (Unique, ref: lectures)",
+        "popId": "ObjectId (ref: users)",
+        "popName": "String",
+
+        "coordinatorId": "ObjectId",
+
+        "amount": "Number",
+
+        "paymentStatus": "String (TO_BE_PAID | CONFIRMATION_PENDING | COMPLETED | CANCELLED)",
+
+        "paidByCoordinatorAt": "Date",
+        "receivedByPOPAt": "Date",
+
+        "paymentMode": "String",
+        "transactionReference": "String",
+
+        "remarks": "String",
+
+        "createdAt": "Date",
+        "updatedAt": "Date"
+      }
+    },
+
+    {
+      "name": "notifications",
+      "description": "Stores notifications for workflows (important for POP actions)",
+      "schema": {
+        "_id": "ObjectId",
+
+        "userId": "ObjectId (ref: users)",
+
+        "type": "String",
+        "title": "String",
+        "message": "String",
+
+        "relatedEntityType": "String (LECTURE | PAYMENT | USER)",
+        "relatedEntityId": "ObjectId",
+
+        "actionUrl": "String",
+
+        "isRead": "Boolean",
+        "readAt": "Date",
+
+        "createdAt": "Date"
+      }
+    },
+
+    {
+      "name": "auditLogs",
+      "description": "Tracks all system actions for transparency",
+      "schema": {
+        "_id": "ObjectId",
+
+        "userId": "ObjectId",
+        "userName": "String",
+        "userRole": "String",
+
+        "action": "String",
+
+        "entityType": "String",
+        "entityId": "ObjectId",
+
+        "description": "String",
+
+        "changes": "Object",
+
+        "ipAddress": "String",
+        "userAgent": "String",
+
+        "createdAt": "Date"
+      }
+    },
+
+    {
+      "name": "systemSettings",
+      "description": "Global configuration settings",
+      "schema": {
+        "_id": "ObjectId",
+
+        "key": "String (Unique)",
+        "value": "Mixed",
+        "dataType": "String",
+
+        "category": "String",
+        "description": "String",
+
+        "isEditable": "Boolean",
+
+        "updatedBy": "ObjectId",
+        "updatedAt": "Date",
+        "createdAt": "Date"
+      }
+    },
+
+    {
+      "name": "departments",
+      "description": "Department master data",
+      "schema": {
+        "_id": "ObjectId",
+
+        "code": "String (Unique)",
+        "name": "String (Unique)",
+
+        "hodId": "ObjectId (ref: users)",
+
+        "isActive": "Boolean",
+
+        "createdAt": "Date",
+        "updatedAt": "Date"
+      }
+    }
+  ],
+
+  "workflowSummary": {
+    "lectureFlow": [
+      "Coordinator creates lecture",
+      "Lecture stored with status UPCOMING",
+      "POP completes lecture details",
+      "Lecture marked COMPLETED",
+      "System auto-creates payment record"
+    ],
+
+    "paymentFlow": [
+      "Initial status: TO_BE_PAID",
+      "Coordinator marks payment → CONFIRMATION_PENDING",
+      "POP confirms → COMPLETED"
+    ],
+
+    "userFlow": [
+      "Coordinator creates users",
+      "Passwords stored hashed",
+      "Users login via JWT",
+      "Status controls access"
+    ]
+  },
+
+  "importantDesignDecisions": {
+    "separatePaymentsCollection": "Ensures clean financial tracking and reporting",
+    "profileImageSeparation": "Improves performance and scalability",
+    "denormalizedFields": "popName stored for faster reads",
+    "auditLogs": "Ensures transparency and traceability",
+    "notifications": "Supports workflow-driven UI (very important for POP UX)"
+  },
+
+  "security": {
+    "passwordStorage": "bcrypt hashed passwords only",
+    "authentication": "JWT-based authentication",
+    "authorization": "Role-based access control (RBAC)",
+    "sensitiveData": "Never expose password or internal IDs in APIs"
+  }
+}
